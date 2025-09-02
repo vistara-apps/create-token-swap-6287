@@ -1,51 +1,59 @@
 import React, { useState } from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { UserProvider } from './contexts/UserContext';
+import { PostProvider } from './contexts/PostContext';
+import { SocialProvider } from './contexts/SocialContext';
 import Header from './components/Header';
-import SwapInterface from './components/SwapInterface';
-import TransactionHistory from './components/TransactionHistory';
-import { TransactionProvider } from './contexts/TransactionContext';
+import Navbar from './components/Navigation/Navbar';
+import Sidebar from './components/Navigation/Sidebar';
+import MainFeed from './components/Feed/MainFeed';
+import ProfilePage from './components/Profile/ProfilePage';
+import Login from './components/Auth/Login';
+import Register from './components/Auth/Register';
+import PostDetail from './components/Post/PostDetail';
 
 function App() {
-  const [activeTab, setActiveTab] = useState('swap');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  
+  const toggleSidebar = () => {
+    setSidebarOpen(!sidebarOpen);
+  };
+  
+  const closeSidebar = () => {
+    setSidebarOpen(false);
+  };
 
   return (
-    <TransactionProvider>
-      <div className="min-h-screen">
-        <Header />
-        
-        <main className="container mx-auto px-4 py-8">
-          <div className="max-w-md mx-auto">
-            {/* Tab Navigation */}
-            <div className="flex mb-6 glass-effect rounded-lg p-1">
-              <button
-                onClick={() => setActiveTab('swap')}
-                className={`flex-1 py-2 px-4 rounded-md text-sm font-medium transition-colors ${
-                  activeTab === 'swap'
-                    ? 'bg-white text-gray-900'
-                    : 'text-gray-300 hover:text-white'
-                }`}
-              >
-                Swap Tokens
-              </button>
-              <button
-                onClick={() => setActiveTab('history')}
-                className={`flex-1 py-2 px-4 rounded-md text-sm font-medium transition-colors ${
-                  activeTab === 'history'
-                    ? 'bg-white text-gray-900'
-                    : 'text-gray-300 hover:text-white'
-                }`}
-              >
-                Transaction History
-              </button>
+    <UserProvider>
+      <PostProvider>
+        <SocialProvider>
+          <Router>
+            <div className="min-h-screen bg-gray-900 text-white">
+              <Header />
+              
+              <div className="flex">
+                <Sidebar isOpen={sidebarOpen} onClose={closeSidebar} />
+                
+                <main className="flex-1 container mx-auto px-4 py-8 mt-16 mb-20 md:mb-0">
+                  <Routes>
+                    <Route path="/" element={<MainFeed />} />
+                    <Route path="/login" element={<Login onToggleForm={() => <Navigate to="/register" />} />} />
+                    <Route path="/register" element={<Register onToggleForm={() => <Navigate to="/login" />} />} />
+                    <Route path="/profile/:username" element={<ProfilePage username="johndoe" />} />
+                    <Route path="/post/:postId" element={<PostDetail postId="123" onBack={() => <Navigate to="/" />} />} />
+                    <Route path="*" element={<Navigate to="/" />} />
+                  </Routes>
+                </main>
+              </div>
+              
+              <Navbar onToggleSidebar={toggleSidebar} />
             </div>
-
-            {/* Tab Content */}
-            {activeTab === 'swap' && <SwapInterface />}
-            {activeTab === 'history' && <TransactionHistory />}
-          </div>
-        </main>
-      </div>
-    </TransactionProvider>
+          </Router>
+        </SocialProvider>
+      </PostProvider>
+    </UserProvider>
   );
 }
 
 export default App;
+
