@@ -1,0 +1,115 @@
+name: Deploy with Codegen Monitoring
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+env:
+  CODECGEN_API_KEY: ${{ secrets.CODEGEN_API_KEY }}
+  CODECGEN_AGENT_ID: ${{ secrets.CODEGEN_AGENT_ID }}
+
+jobs:
+  deploy-and-monitor:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+        cache: 'npm'
+        
+    - name: Install dependencies
+      run: npm ci
+      
+    - name: Build application
+      run: npm run build
+      env:
+        NODE_OPTIONS: --max-old-space-size=4096
+        
+    - name: Deploy to Vercel (Production)
+      if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+      uses: amondnet/vercel-action@v25
+      with:
+        vercel-token: ${{ secrets.VERCEL_TOKEN }}
+        vercel-args: '--prod'
+        vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
+        vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+        
+    - name: Deploy to Vercel (Preview)
+      if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master'
+      uses: amondnet/vercel-action@v25
+      with:
+        vercel-token: ${{ secrets.VERCEL_TOKEN }}
+        vercel-args: '--no-wait'
+        vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
+        vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+        
+    - name: Create Codegen Agent Run
+      run: |
+        # Create agent run for monitoring/debugging
+        curl -X POST "https://api.codegen.com/v1/agents/${{ env.CODEGEN_AGENT_ID }}/runs" \
+          -H "Authorization: Bearer ${{ env.CODEGEN_API_KEY }}" \
+          -H "Content-Type: application/json" \
+          -d '{
+            "name": "Deployment Monitor - ${{ github.repository }}",
+            "description": "Monitoring deployment of ${{ github.repository }}@${{ github.sha }}",
+            "metadata": {
+              "repository": "${{ github.repository }}",
+              "commit": "${{ github.sha }}",
+              "branch": "${{ github.ref_name }}",
+              "deployment_type": "${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' && 'production' || 'preview' }}",
+              "triggered_by": "${{ github.actor }}"
+            }
+          }'
+          
+    - name: Comment PR with deployment info
+      if: github.event_name == 'pull_request'
+      uses: actions/github-script@v7
+      with:
+        script: |
+          const { data: deployments } = await github.rest.repos.listDeployments({
+            owner: context.repo.owner,
+            repo: context.repo.repo
+          });
+          const latestDeployment = deployments[0];
+          if (latestDeployment) {
+            const deploymentUrl = `https://${latestDeployment.environment}.vercel.app`;
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `🚀 **Deployment Complete!**
+              \n\n📱 **URL:** ${deploymentUrl}
+              \n\n🔍 **Codegen Agent Run Created** for monitoring
+              \n\nThis preview will be automatically updated on new commits.`
+            });
+          }
+          
+    - name: Notify on failure
+      if: failure()
+      run: |
+        echo "🚨 Deployment failed! Creating Codegen agent run for debugging..."
+        curl -X POST "https://api.codegen.com/v1/agents/${{ env.CODEGEN_AGENT_ID }}/runs" \
+          -H "Authorization: Bearer ${{ env.CODEGEN_API_KEY }}" \
+          -H "Content-Type: application/json" \
+          -d '{
+            "name": "Deployment Failure Debug - ${{ github.repository }}",
+            "description": "Debugging failed deployment of ${{ github.repository }}@${{ github.sha }}",
+            "status": "failed",
+            "metadata": {
+              "repository": "${{ github.repository }}",
+              "commit": "${{ github.sha }}",
+              "branch": "${{ github.ref_name }}",
+              "error": "Deployment failed - check GitHub Actions logs",
+              "triggered_by": "${{ github.actor }}"
+            }
+          }'
+        
+        # Send error notification (you can customize this)
+        echo "📧 Sending error notification..."
+        # Add your notification logic here (Slack, email, etc.)
